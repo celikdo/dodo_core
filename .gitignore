@@ -1,0 +1,24 @@
+# Build & simulation artifacts
+build/
+*.vcd
+*.fst
+*.o
+*.d
+*.elf
+*.imem
+*.dmem
+*.mem
+*.sig
+core
+core.*
+
+# External upstream test suites (fetched via `make setup-tests`)
+third_party/
+
+# Editor / OS clutter
+.vscode/
+*.swp
+*~
+.DS_Store
+__pycache__/
+*.pyc

@@ -1,0 +1,2 @@
+timestamp,git_rev,label,geomean_ipc,towers_ipc,towers_cyc,towers_insns,towers_ret,median_ipc,median_cyc,median_insns,median_ret,vvadd_ipc,vvadd_cyc,vvadd_insns,vvadd_ret,qsort_ipc,qsort_cyc,qsort_insns,qsort_ret,multiply_ipc,multiply_cyc,multiply_insns,multiply_ret
+2026-11-28 19:08,nogit,"baseline (2-wide OoO, 8-ROB, no BP, head-LSU)",0.6156,0.435,8593,3740,65%/27%/8%,0.590,7191,4241,61%/19%/20%,0.668,3604,2406,58%/17%/25%,0.668,185008,123493,57%/20%/24%,0.772,27073,20891,49%/24%/27%
