@@ -9,10 +9,17 @@ module rename_dispatch
     input  logic flush_i,
 
     // fetch
-    input  logic [XLEN-1:0] pc0_i,
-    input  logic [XLEN-1:0] instr0_i,
-    input  logic [XLEN-1:0] pc1_i,
-    input  logic [XLEN-1:0] instr1_i,
+    input  logic [XLEN-1:0]     pc0_i,
+    input  logic [XLEN-1:0]     instr0_i,
+    input  logic                pred0_taken_i,
+    input  logic [XLEN-1:0]     pred0_target_i,
+    input  logic [BP_GHR_W-1:0] pred0_pht_idx_i,
+    input  logic                slot1_valid_i,
+    input  logic [XLEN-1:0]     pc1_i,
+    input  logic [XLEN-1:0]     instr1_i,
+    input  logic                pred1_taken_i,
+    input  logic [XLEN-1:0]     pred1_target_i,
+    input  logic [BP_GHR_W-1:0] pred1_pht_idx_i,
 
     output logic stall_o, 
     output dinstr_t decode_o[2],
@@ -35,9 +42,19 @@ module rename_dispatch
     // issue-queue allocation
     input  logic [$clog2(IQ_DEPTH+1)-1:0] iq_free_count_i [3],
     output logic                          iq_alloc0_valid_o[3],
-    output iq_entry_t                    iq_alloc0_data_o [3],
+    output iq_entry_t                     iq_alloc0_data_o [3],
     output logic                          iq_alloc1_valid_o[3],
-    output iq_entry_t                    iq_alloc1_data_o [3],
+    output iq_entry_t                     iq_alloc1_data_o [3],
+
+    // LSQ (Load Queue + Store Queue) allocation
+    input  logic [LQ_IDX_W:0]   lq_free_count_i,
+    input  logic [SQ_IDX_W:0]   sq_free_count_i,
+    input  logic [LQ_IDX_W-1:0] lq_tail_i,
+    input  logic [SQ_IDX_W-1:0] sq_tail_i,
+    output lsq_alloc_t          lq_alloc0_o,
+    output lsq_alloc_t          lq_alloc1_o,
+    output lsq_alloc_t          sq_alloc0_o,
+    output lsq_alloc_t          sq_alloc1_o,
 
     // commit
     input  logic       commit0_valid_i,
@@ -69,7 +86,7 @@ module rename_dispatch
       .instr_i (instr1_i),
       .pc_i (pc1_i),
       .id_i (32'd0),
-      .valid_i (pc1_in_range),
+      .valid_i (pc1_in_range && slot1_valid_i),
       .dinstr_o(dinstr1_raw)
   );
 
@@ -155,8 +172,16 @@ module rename_dispatch
 
   // Resource check
   logic [1:0] rob_need, a_need, b_need, c_need;
+  logic [1:0] lq_need, sq_need;
+  logic       slot0_is_ld, slot0_is_st, slot1_is_ld, slot1_is_st;
 
-  assign rob_need = {1'b0, dinstr0_raw.valid} + {1'b0, dinstr1_raw.valid};
+  assign rob_need    = {1'b0, dinstr0_raw.valid} + {1'b0, dinstr1_raw.valid};
+  assign slot0_is_ld = dinstr0_raw.valid && dinstr0_raw.is_mem && !dinstr0_raw.is_store;
+  assign slot0_is_st = dinstr0_raw.valid && dinstr0_raw.is_mem &&  dinstr0_raw.is_store;
+  assign slot1_is_ld = dinstr1_raw.valid && dinstr1_raw.is_mem && !dinstr1_raw.is_store;
+  assign slot1_is_st = dinstr1_raw.valid && dinstr1_raw.is_mem &&  dinstr1_raw.is_store;
+  assign lq_need     = {1'b0, slot0_is_ld} + {1'b0, slot1_is_ld};
+  assign sq_need     = {1'b0, slot0_is_st} + {1'b0, slot1_is_st};
 
   always_comb begin
     a_need = 2'd0;
@@ -185,9 +210,11 @@ module rename_dispatch
 
   logic resources_ok;
   assign resources_ok = (rob_free_count_i  >= {2'b0, rob_need}) &&
-                         (iq_free_count_i[0] >= {1'b0, a_need}) &&
-                         (iq_free_count_i[1] >= {1'b0, b_need}) &&
-                         (iq_free_count_i[2] >= {1'b0, c_need});
+                        (iq_free_count_i[0] >= {1'b0, a_need}) &&
+                        (iq_free_count_i[1] >= {1'b0, b_need}) &&
+                        (iq_free_count_i[2] >= {1'b0, c_need}) &&
+                        (lq_free_count_i    >= {2'b0, lq_need}) &&
+                        (sq_free_count_i    >= {2'b0, sq_need});
 
   logic alloc0_en, alloc1_en;
   logic alloc0_en_f, alloc1_en_f;
@@ -264,17 +291,19 @@ module rename_dispatch
   rob_entry_t rob_alloc0_data, rob_alloc1_data;
 
   always_comb begin
-    rob_alloc0_data         = '0;
-    rob_alloc0_data.busy    = 1'b1;
-    rob_alloc0_data.done    = 1'b0;
-    rob_alloc0_data.dinstr  = dinstr0;
-    rob_alloc0_data.instr   =  instr0_i;
+    rob_alloc0_data              = '0;
+    rob_alloc0_data.busy         = 1'b1;
+    rob_alloc0_data.done         = 1'b0;
+    rob_alloc0_data.dinstr       = dinstr0;
+    rob_alloc0_data.instr        = instr0_i;
+    rob_alloc0_data.pred_pht_idx = pred0_pht_idx_i;
 
-    rob_alloc1_data         = '0;
-    rob_alloc1_data.busy    = 1'b1;
-    rob_alloc1_data.done   = 1'b0;
-    rob_alloc1_data.dinstr  = dinstr1;
-    rob_alloc1_data.instr   = instr1_i;
+    rob_alloc1_data              = '0;
+    rob_alloc1_data.busy         = 1'b1;
+    rob_alloc1_data.done         = 1'b0;
+    rob_alloc1_data.dinstr       = dinstr1;
+    rob_alloc1_data.instr        = instr1_i;
+    rob_alloc1_data.pred_pht_idx = pred1_pht_idx_i;
   end
 
   assign rob_alloc0_valid_o = alloc0_en_f;
@@ -282,23 +311,52 @@ module rename_dispatch
   assign rob_alloc1_valid_o =  alloc1_en_f;
   assign rob_alloc1_data_o  = rob_alloc1_data;
 
+  // LSQ allocation signals and indices
+  logic                lq_alloc0_en, lq_alloc1_en;
+  logic                sq_alloc0_en, sq_alloc1_en;
+  logic [LQ_IDX_W-1:0] slot0_lq_idx, slot1_lq_idx;
+  logic [SQ_IDX_W-1:0] slot0_sq_idx, slot1_sq_idx;
+
+  assign lq_alloc0_en = alloc0_en_f && slot0_is_ld;
+  assign lq_alloc1_en = alloc1_en_f && slot1_is_ld;
+  assign sq_alloc0_en = alloc0_en_f && slot0_is_st;
+  assign sq_alloc1_en = alloc1_en_f && slot1_is_st;
+
+  assign slot0_lq_idx = lq_tail_i;
+  assign slot1_lq_idx = lq_alloc0_en ? (lq_tail_i + LQ_IDX_W'(1)) : lq_tail_i;
+  assign slot0_sq_idx = sq_tail_i;
+  assign slot1_sq_idx = sq_alloc0_en ? (sq_tail_i + SQ_IDX_W'(1)) : sq_tail_i;
+
+  always_comb begin
+    lq_alloc0_o = '{valid: lq_alloc0_en, rob_tag: rob_alloc0_tag_i, op: dinstr0.op, id: dinstr0.id};
+    lq_alloc1_o = '{valid: lq_alloc1_en, rob_tag: rob_alloc1_tag_i, op: dinstr1.op, id: dinstr1.id};
+    sq_alloc0_o = '{valid: sq_alloc0_en, rob_tag: rob_alloc0_tag_i, op: dinstr0.op, id: dinstr0.id};
+    sq_alloc1_o = '{valid: sq_alloc1_en, rob_tag: rob_alloc1_tag_i, op: dinstr1.op, id: dinstr1.id};
+  end
+
   // Issue-queue allocation data
   iq_entry_t iq_data0, iq_data1;
 
   always_comb begin
-    iq_data0        = '0;
-    iq_data0.busy   = 1'b1;
-    iq_data0.rob_tag  = rob_alloc0_tag_i;
-    iq_data0.dinstr   = dinstr0;
-    iq_data0.src1     = src1_0;
-    iq_data0.src2     = src2_0;
+    iq_data0             = '0;
+    iq_data0.busy        = 1'b1;
+    iq_data0.rob_tag     = rob_alloc0_tag_i;
+    iq_data0.lsq_idx     = dinstr0.is_store ? slot0_sq_idx : slot0_lq_idx;
+    iq_data0.pred_taken  = pred0_taken_i;
+    iq_data0.pred_target = pred0_target_i;
+    iq_data0.dinstr      = dinstr0;
+    iq_data0.src1        = src1_0;
+    iq_data0.src2        = src2_0;
 
-    iq_data1         = '0;
-    iq_data1.busy    = 1'b1;
-    iq_data1.rob_tag  = rob_alloc1_tag_i;
-    iq_data1.dinstr   = dinstr1;
-    iq_data1.src1     = src1_1;
-    iq_data1.src2     = src2_1;
+    iq_data1             = '0;
+    iq_data1.busy        = 1'b1;
+    iq_data1.rob_tag     = rob_alloc1_tag_i;
+    iq_data1.lsq_idx     = dinstr1.is_store ? slot1_sq_idx : slot1_lq_idx;
+    iq_data1.pred_taken  = pred1_taken_i;
+    iq_data1.pred_target = pred1_target_i;
+    iq_data1.dinstr      = dinstr1;
+    iq_data1.src1        = src1_1;
+    iq_data1.src2        = src2_1;
   end
 
   always_comb begin

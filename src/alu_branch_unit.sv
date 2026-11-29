@@ -50,17 +50,25 @@ module alu_branch_unit
       endcase
     end
   end
-  logic            redirect;
-  logic [XLEN-1:0] redirect_pc;
-  assign redirect  = dinstr.is_jump || (dinstr.is_branch && branch_taken);
-  assign redirect_pc = (dinstr.op == JALR) ? {alu_result[31:1], 1'b0} : (dinstr.pc + dinstr.imm);
+  logic            actual_taken;
+  logic [XLEN-1:0] target_pc;
+  logic [XLEN-1:0] actual_next_pc;
+  logic            mispredict;
+
+  assign actual_taken   = dinstr.is_jump || (dinstr.is_branch && branch_taken);
+  assign target_pc      = (dinstr.op == JALR) ? {alu_result[31:1], 1'b0} : (dinstr.pc + dinstr.imm);
+  assign actual_next_pc = actual_taken ? target_pc : (dinstr.pc + 32'd4);
+  assign mispredict     = (dinstr.is_branch || dinstr.is_jump) &&
+                          ((actual_taken != dispatch_data_i.pred_taken) ||
+                           (actual_taken && (target_pc != dispatch_data_i.pred_target)));
 
   // CDB: JAL/JALR write back the link address (pc+4), not the ALU adder result
-  assign cdb_o.valid      = dispatch_valid_i;
-  assign cdb_o.tag         = dispatch_data_i.rob_tag;
-  assign cdb_o.value     = (dinstr.op == JAL || dinstr.op == JALR) ? (dinstr.pc + 32'd4) : alu_result;
-  assign cdb_o.redirect = dispatch_valid_i && redirect;
-  assign cdb_o.redirect_pc = redirect_pc;
+  assign cdb_o.valid        = dispatch_valid_i;
+  assign cdb_o.tag          = dispatch_data_i.rob_tag;
+  assign cdb_o.value        = (dinstr.op == JAL || dinstr.op == JALR) ? (dinstr.pc + 32'd4) : alu_result;
+  assign cdb_o.redirect     = dispatch_valid_i && mispredict;
+  assign cdb_o.redirect_pc  = actual_next_pc;
+  assign cdb_o.actual_taken = dispatch_valid_i && actual_taken;
 
   assign execute_o.valid = dispatch_valid_i;
   assign execute_o.id    = dinstr.id;

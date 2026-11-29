@@ -15,10 +15,11 @@ module rob
     output logic [ROB_IDX_W-1:0]  alloc1_tag_o,
     output logic [3:0]            free_count_o,
 
-    // CDB writeback
-    input  cdb_t     cdb_a_i,
-    input  cdb_t     cdb_b_i,
-    input  lsu_cdb_t cdb_c_i,
+    // CDB writeback + dedicated store-complete port
+    input  cdb_t        cdb_a_i,
+    input  cdb_t        cdb_b_i,
+    input  lsu_cdb_t    cdb_c_i,
+    input  store_done_t st_done_i,
 
     // ROB - PRF read ports (rename time): slot0/slot1 x rs1/rs2
     input  logic [ROB_IDX_W-1:0] rd_tag_i  [4],
@@ -94,24 +95,32 @@ module rob
     entries_next = entries_q;
 
     if (cdb_a_i.valid) begin
-      entries_next[cdb_a_i.tag].done     = 1'b1;
-      entries_next[cdb_a_i.tag].value       = cdb_a_i.value;
-      entries_next[cdb_a_i.tag].redirect    = cdb_a_i.redirect;
-      entries_next[cdb_a_i.tag].redirect_pc = cdb_a_i.redirect_pc;
+      entries_next[cdb_a_i.tag].done         = 1'b1;
+      entries_next[cdb_a_i.tag].value        = cdb_a_i.value;
+      entries_next[cdb_a_i.tag].redirect     = cdb_a_i.redirect;
+      entries_next[cdb_a_i.tag].redirect_pc  = cdb_a_i.redirect_pc;
+      entries_next[cdb_a_i.tag].actual_taken = cdb_a_i.actual_taken;
     end
     if (cdb_b_i.valid) begin
-      entries_next[cdb_b_i.tag].done     = 1'b1;
-      entries_next[cdb_b_i.tag].value       = cdb_b_i.value;
-      entries_next[cdb_b_i.tag].redirect    = cdb_b_i.redirect;
-      entries_next[cdb_b_i.tag].redirect_pc = cdb_b_i.redirect_pc;
+      entries_next[cdb_b_i.tag].done         = 1'b1;
+      entries_next[cdb_b_i.tag].value        = cdb_b_i.value;
+      entries_next[cdb_b_i.tag].redirect     = cdb_b_i.redirect;
+      entries_next[cdb_b_i.tag].redirect_pc  = cdb_b_i.redirect_pc;
+      entries_next[cdb_b_i.tag].actual_taken = cdb_b_i.actual_taken;
     end
     if (cdb_c_i.cdb.valid) begin
-      entries_next[cdb_c_i.cdb.tag].done     = 1'b1;
-      entries_next[cdb_c_i.cdb.tag].value       = cdb_c_i.cdb.value;
-      entries_next[cdb_c_i.cdb.tag].redirect    = cdb_c_i.cdb.redirect;
-      entries_next[cdb_c_i.cdb.tag].redirect_pc = cdb_c_i.cdb.redirect_pc;
-      entries_next[cdb_c_i.cdb.tag].mem_addr    = cdb_c_i.mem_addr;
-      entries_next[cdb_c_i.cdb.tag].mem_data    = cdb_c_i.mem_data;
+      entries_next[cdb_c_i.cdb.tag].done         = 1'b1;
+      entries_next[cdb_c_i.cdb.tag].value        = cdb_c_i.cdb.value;
+      entries_next[cdb_c_i.cdb.tag].redirect     = cdb_c_i.cdb.redirect;
+      entries_next[cdb_c_i.cdb.tag].redirect_pc  = cdb_c_i.cdb.redirect_pc;
+      entries_next[cdb_c_i.cdb.tag].actual_taken = cdb_c_i.cdb.actual_taken;
+      entries_next[cdb_c_i.cdb.tag].mem_addr     = cdb_c_i.mem_addr;
+      entries_next[cdb_c_i.cdb.tag].mem_data     = cdb_c_i.mem_data;
+    end
+    if (st_done_i.valid) begin
+      entries_next[st_done_i.tag].done     = 1'b1;
+      entries_next[st_done_i.tag].mem_addr = st_done_i.mem_addr;
+      entries_next[st_done_i.tag].mem_data = st_done_i.mem_data;
     end
 
     if (alloc0_valid_i) entries_next[alloc0_tag_o] = alloc0_data_i;

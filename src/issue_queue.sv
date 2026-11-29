@@ -28,22 +28,30 @@ module issue_queue
   iq_entry_t entries_q[DEPTH];
   iq_entry_t entries_next[DEPTH];
 
-  // d ispatch select (from entries_q)
+  // dispatch select (from entries_q)
   logic [$clog2(DEPTH)-1:0] dispatch_idx;
-
+  logic [ROB_IDX_W-1:0]     best_age;
+  logic [ROB_IDX_W-1:0]     cand_age;
 
   always_comb begin
     dispatch_valid_o = 1'b0;
-    dispatch_idx    = '0;
+    dispatch_idx     = '0;
     dispatch_data_o  = '0;
+    best_age         = '1;
+    cand_age         = '0;
 
     if (IS_IQ_C) begin
+      // Out-of-order memory AGU issue: oldest-first among ready entries so older
+      // stores resolve their addresses ahead of younger loads.
       for (int i = 0; i < DEPTH; i++) begin
-        if (entries_q[i].busy && entries_q[i].rob_tag == rob_head_i &&
-            entries_q[i].src1.ready && entries_q[i].src2.ready) begin
-          dispatch_valid_o= 1'b1;
-          dispatch_idx     = i[$clog2(DEPTH)-1:0];
-          dispatch_data_o = entries_q[i];
+        if (entries_q[i].busy && entries_q[i].src1.ready && entries_q[i].src2.ready) begin
+          cand_age = entries_q[i].rob_tag - rob_head_i;
+          if (!dispatch_valid_o || (cand_age < best_age)) begin
+            dispatch_valid_o = 1'b1;
+            dispatch_idx     = i[$clog2(DEPTH)-1:0];
+            dispatch_data_o  = entries_q[i];
+            best_age         = cand_age;
+          end
         end
       end
     end else begin

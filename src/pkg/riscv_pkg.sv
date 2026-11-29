@@ -1094,21 +1094,46 @@ package riscv_pkg;
     logic  [    31:0] id;
   } commit_t;
 
-  // Dual-issue out-of-order core: ROB / rename-table / issue-queue / CDB
-  localparam int ROB_DEPTH = 8;
-  localparam int ROB_IDX_W = 3;
-  localparam int IQ_DEPTH  = 4;
+  // Dual-issue out-of-order core: ROB / rename-table / issue-queue / LSQ / BP / CDB
+  localparam int ROB_DEPTH   = 8;
+  localparam int ROB_IDX_W   = 3;
+  localparam int IQ_DEPTH    = 4;
+  localparam int LQ_DEPTH    = 8;
+  localparam int LQ_IDX_W    = 3;
+  localparam int SQ_DEPTH    = 8;
+  localparam int SQ_IDX_W    = 3;
+  localparam int BP_GHR_W    = 8;
+  localparam int BP_PHT_SIZE = (1 << BP_GHR_W);
+  localparam int BP_BTB_SIZE = 32;
+  localparam int BP_BTB_W    = 5;
+  localparam int BP_RAS_SIZE = 16;
+  localparam int BP_RAS_W    = 4;
 
   typedef struct packed {
-    logic            busy;
-    logic            done;
-    dinstr_t         dinstr;
-    logic [XLEN-1:0] instr;
-    logic [XLEN-1:0] value;
-    logic [XLEN-1:0] mem_addr;
-    logic [XLEN-1:0] mem_data;
-    logic            redirect;
-    logic [XLEN-1:0] redirect_pc;
+    logic                valid;
+    logic                is_branch;
+    logic                is_jump;
+    operation_e          op;
+    logic [4:0]          rd_idx;
+    logic [4:0]          rs1_idx;
+    logic [XLEN-1:0]     pc;
+    logic                actual_taken;
+    logic [XLEN-1:0]     actual_target;
+    logic [BP_GHR_W-1:0] pred_pht_idx;
+  } bp_update_t;
+
+  typedef struct packed {
+    logic                busy;
+    logic                done;
+    dinstr_t             dinstr;
+    logic [XLEN-1:0]     instr;
+    logic [XLEN-1:0]     value;
+    logic [XLEN-1:0]     mem_addr;
+    logic [XLEN-1:0]     mem_data;
+    logic                redirect;
+    logic [XLEN-1:0]     redirect_pc;
+    logic                actual_taken;
+    logic [BP_GHR_W-1:0] pred_pht_idx;
   } rob_entry_t;
 
   typedef struct packed {
@@ -1125,6 +1150,9 @@ package riscv_pkg;
   typedef struct packed {
     logic                 busy;
     logic [ROB_IDX_W-1:0] rob_tag;
+    logic [LQ_IDX_W-1:0]  lsq_idx;
+    logic                 pred_taken;
+    logic [XLEN-1:0]      pred_target;
     dinstr_t              dinstr;
     src_operand_t         src1;
     src_operand_t         src2;
@@ -1136,6 +1164,7 @@ package riscv_pkg;
     logic [XLEN-1:0]      value;
     logic                 redirect;
     logic [XLEN-1:0]      redirect_pc;
+    logic                 actual_taken;
   } cdb_t;
 
   typedef struct packed {
@@ -1143,6 +1172,20 @@ package riscv_pkg;
     logic [XLEN-1:0] mem_addr;
     logic [XLEN-1:0] mem_data;
   } lsu_cdb_t;
+
+  typedef struct packed {
+    logic                 valid;
+    logic [ROB_IDX_W-1:0] tag;
+    logic [XLEN-1:0]      mem_addr;
+    logic [XLEN-1:0]      mem_data;
+  } store_done_t;
+
+  typedef struct packed {
+    logic                 valid;
+    logic [ROB_IDX_W-1:0] rob_tag;
+    operation_e           op;
+    logic [31:0]          id;
+  } lsq_alloc_t;
 
   function automatic logic [XLEN-1:0] alu_compute(
       operation_e op, logic [XLEN-1:0] op_a, logic [XLEN-1:0] op_b

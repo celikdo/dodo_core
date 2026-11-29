@@ -37,11 +37,12 @@ module alu_unit
     endcase
   end
 
-  assign cdb_o.valid      = dispatch_valid_i;
-  assign cdb_o.tag        = dispatch_data_i.rob_tag;
-  assign cdb_o.value    =   alu_result;
-  assign cdb_o.redirect   = 1'b0;
-  assign cdb_o.redirect_pc = '0;
+  assign cdb_o.valid        = dispatch_valid_i;
+  assign cdb_o.tag          = dispatch_data_i.rob_tag;
+  assign cdb_o.value        = alu_result;
+  assign cdb_o.redirect     = 1'b0;
+  assign cdb_o.redirect_pc  = '0;
+  assign cdb_o.actual_taken = 1'b0;
   assign execute_o.valid = dispatch_valid_i;
   assign execute_o.id    = dinstr.id;
 

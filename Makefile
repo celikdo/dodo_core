@@ -13,6 +13,7 @@ QEMU_RV32    ?= qemu-riscv32
 
 RTL_SRCS     := \
 	src/pkg/riscv_pkg.sv \
+	src/branch_predictor.sv \
 	src/fetch.sv \
 	src/decoder.sv \
 	src/rename_table.sv \
